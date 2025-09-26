@@ -1,0 +1,19 @@
+<nav class="navbar">
+  <div class="nav-container">
+    <h2 class="nav-title">Chocolate in PB</h2>
+    <div class="nav-buttons">
+      <button
+        class="nav-button"
+        [class.active]="isActive('/component-a')"
+        (click)="navigateTo('/component-a')">
+        Component A
+      </button>
+      <button
+        class="nav-button"
+        [class.active]="isActive('/component-b')"
+        (click)="navigateTo('/component-b')">
+        Component B
+      </button>
+    </div>
+  </div>
+</nav>
