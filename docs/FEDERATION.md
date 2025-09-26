@@ -1,33 +1,34 @@
-# Chocolate in PB - Hybrid Component Architecture
+# Chocolate in PB - Component Loading System
 
-The chocolate-in-pb application uses a hybrid micro-frontend approach that combines local development efficiency with production flexibility. Instead of running multiple build processes, this architecture provides:
+The chocolate-in-pb application loads React components dynamically based on configuration. Components can be loaded from:
 
-- **Single Build Process**: One unified development server for all components
-- **Manifest-Driven Loading**: Local manifest controls whether components are loaded locally or from versioned packages
-- **NPM Package Distribution**: Components published as versioned npm packages for production
-- **Flexible Deployment**: Switch between local and remote loading without code changes
+1. Local workspace files (development)
+2. NPM packages (production)
+3. Git repositories (external teams)
 
-## Architecture Overview
+Configuration is determined by:
+1. `component-manifest.json` (explicit configuration)
+2. `package.json` dependencies (automatic fallback)
+3. Environment variables (`NODE_ENV`)
 
-### Angular Shell (Host): `chocolate-in-pb`
-- **Main Application**: Angular 17 with standalone components architecture
-- **Navbar Component**: Fixed navigation bar with "Chocolate in PB" branding and toggle buttons
-- **Router Configuration**: Handles navigation between `/component-a` and `/component-b` routes
-- **Component Loader**: Dynamic loading system that uses manifest configuration
-- **Styling**: Uses Angular's gradient color scheme with responsive design
+## System Components
 
-### Component Packages
-Instead of separate micro-frontends, components are built as packages:
-- **@chocolate-pb/component-a**: Publishable npm package with React Component A
-- **@chocolate-pb/component-b**: Publishable npm package with React Component B
-- **Local Development**: Components built as local modules in the workspace
-- **Production**: Components loaded from versioned npm packages
+### Angular Shell
+- Angular 17 application with standalone components
+- Routes: `/component-a`, `/component-b`, `/component-c`
+- NavbarComponent: navigation between routes
+- DynamicWrapperComponent: loads and mounts React components
+- ComponentLoaderService: determines component source and loads modules
 
-### Manifest-Driven Loading
-A local manifest (`component-manifest.json`) controls loading behavior:
-- **Local Mode**: Components loaded from local workspace modules
-- **Package Mode**: Components loaded from installed npm packages
-- **Version Pinning**: Specify exact versions for production builds
+### Component Sources
+1. **Local Workspace**: `libs/component-*/src/index.tsx`
+2. **NPM Packages**: `@chocolate-pb/component-*` installed in node_modules
+3. **Git Repositories**: `git+https://github.com/org/component-*.git#branch`
+
+### Configuration Priority
+1. `component-manifest.json` (if exists)
+2. `package.json` dependencies (automatic)
+3. Default: local in development, package in production
 
 -----
 
@@ -50,9 +51,12 @@ chocolate-in-pb/
 └── package.json              # Root package.json
 ```
 
-### Step 2: Component Manifest Configuration
+### Step 2: Component Loading Strategy
 
-Create `component-manifest.json` to control component loading:
+The system supports three loading strategies with automatic fallbacks:
+
+#### Strategy 1: Explicit Manifest (Optional)
+Create `component-manifest.json` for explicit control:
 
 ```json
 {
@@ -78,6 +82,56 @@ Create `component-manifest.json` to control component loading:
       "defaultMode": "package"
     }
   }
+}
+```
+
+#### Strategy 2: Package.json Fallback (Default)
+If no manifest is provided, the system automatically:
+
+1. **Reads package.json** to discover component packages
+2. **Generates configuration** based on installed dependencies
+3. **Uses smart defaults**:
+   - Development: `local` mode (load from workspace)
+   - Production: `package` mode (load from npm packages)
+
+**Example package.json:**
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "^1.2.0",
+    "@chocolate-pb/component-b": "^2.1.0"
+  }
+}
+```
+
+This automatically creates the equivalent configuration:
+```typescript
+// Auto-generated config
+{
+  "component-a": {
+    "mode": "local", // in development
+    "packageName": "@chocolate-pb/component-a",
+    "version": "^1.2.0",
+    "localPath": "./libs/component-a"
+  },
+  "component-b": {
+    "mode": "local", // in development
+    "packageName": "@chocolate-pb/component-b",
+    "version": "^2.1.0",
+    "localPath": "./libs/component-b"
+  }
+}
+```
+
+#### Strategy 3: Pure Local Development
+Components not found in package.json default to local-only mode:
+
+```typescript
+{
+  "mode": "local",
+  "localPath": "./libs/component-name",
+  "packageName": "@chocolate-pb/component-name",
+  "version": "0.0.0"
 }
 ```
 
@@ -209,30 +263,58 @@ interface ComponentManifest {
   environments: Record<string, { defaultMode: 'local' | 'package' }>;
 }
 
+interface PackageJson {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
 @Injectable({
   providedIn: 'root'
 })
 export class ComponentLoaderService {
   private manifest: ComponentManifest | null = null;
+  private packageJson: PackageJson | null = null;
+  private manifestLoadAttempted = false;
 
   async loadManifest(): Promise<void> {
+    if (this.manifestLoadAttempted) return;
+
+    this.manifestLoadAttempted = true;
     try {
       const response = await fetch('/component-manifest.json');
-      this.manifest = await response.json();
+      if (response.ok) {
+        this.manifest = await response.json();
+        console.log('Component manifest loaded successfully');
+      } else {
+        console.log('No component manifest found, using package.json fallback');
+      }
     } catch (error) {
-      console.error('Failed to load component manifest:', error);
-      throw error;
+      console.log('No component manifest found, using package.json fallback');
+    }
+  }
+
+  async loadPackageJson(): Promise<void> {
+    if (this.packageJson) return;
+
+    try {
+      const response = await fetch('/package.json');
+      if (response.ok) {
+        this.packageJson = await response.json();
+      }
+    } catch (error) {
+      console.warn('Failed to load package.json:', error);
     }
   }
 
   async loadComponent(componentName: string): Promise<any> {
-    if (!this.manifest) {
-      await this.loadManifest();
-    }
+    await this.loadManifest();
+    await this.loadPackageJson();
 
-    const config = this.manifest!.components[componentName];
+    // Get config from manifest or generate default from package.json
+    const config = this.getComponentConfig(componentName);
+
     if (!config) {
-      throw new Error(`Component ${componentName} not found in manifest`);
+      throw new Error(`Component ${componentName} not found in manifest or package.json`);
     }
 
     const mode = config.mode || this.getDefaultMode();
@@ -244,6 +326,46 @@ export class ComponentLoaderService {
     }
   }
 
+  private getComponentConfig(componentName: string): ComponentConfig | null {
+    // First check if component is defined in manifest
+    if (this.manifest?.components[componentName]) {
+      return this.manifest.components[componentName];
+    }
+
+    // Fallback to package.json-based configuration
+    return this.generateConfigFromPackageJson(componentName);
+  }
+
+  private generateConfigFromPackageJson(componentName: string): ComponentConfig | null {
+    if (!this.packageJson) return null;
+
+    // Convert component name to package name convention
+    const packageName = `@chocolate-pb/${componentName}`;
+
+    // Check if package exists in dependencies
+    const dependencies = { ...this.packageJson.dependencies, ...this.packageJson.devDependencies };
+    const version = dependencies[packageName];
+
+    if (version) {
+      // Package exists in package.json, default to package mode in production
+      const defaultMode = this.getDefaultMode();
+      return {
+        mode: defaultMode,
+        packageName,
+        version,
+        localPath: `./libs/${componentName}`
+      };
+    }
+
+    // Package not found, assume local development
+    return {
+      mode: 'local',
+      localPath: `./libs/${componentName}`,
+      packageName: packageName,
+      version: '0.0.0'
+    };
+  }
+
   private async loadLocalComponent(name: string, config: ComponentConfig): Promise<any> {
     // Load from workspace libs
     try {
@@ -251,6 +373,13 @@ export class ComponentLoaderService {
       return module;
     } catch (error) {
       console.error(`Failed to load local component ${name}:`, error);
+
+      // Fallback to package if local loading fails and package is available
+      if (config.packageName && config.mode === 'local') {
+        console.log(`Falling back to package loading for ${name}`);
+        return this.loadPackageComponent(name, { ...config, mode: 'package' });
+      }
+
       throw error;
     }
   }
@@ -262,17 +391,60 @@ export class ComponentLoaderService {
       return module;
     } catch (error) {
       console.error(`Failed to load package component ${config.packageName}:`, error);
+
+      // Fallback to local if package loading fails and local path is available
+      if (config.localPath && config.mode === 'package') {
+        console.log(`Falling back to local loading for ${name}`);
+        return this.loadLocalComponent(name, { ...config, mode: 'local' });
+      }
+
       throw error;
     }
   }
 
   private getDefaultMode(): 'local' | 'package' {
     const env = process.env['NODE_ENV'] || 'development';
-    return this.manifest?.environments[env]?.defaultMode || 'local';
+
+    // Check manifest for environment-specific defaults
+    if (this.manifest?.environments[env]?.defaultMode) {
+      return this.manifest.environments[env].defaultMode;
+    }
+
+    // Default behavior: local in development, package in production
+    return env === 'production' ? 'package' : 'local';
+  }
+
+  // Utility method to check what components are available
+  async getAvailableComponents(): Promise<string[]> {
+    await this.loadManifest();
+    await this.loadPackageJson();
+
+    const components = new Set<string>();
+
+    // Add components from manifest
+    if (this.manifest) {
+      Object.keys(this.manifest.components).forEach(name => components.add(name));
+    }
+
+    // Add components from package.json (if they follow @chocolate-pb/component-* pattern)
+    if (this.packageJson) {
+      const dependencies = { ...this.packageJson.dependencies, ...this.packageJson.devDependencies };
+      Object.keys(dependencies)
+        .filter(pkg => pkg.startsWith('@chocolate-pb/component-'))
+        .map(pkg => pkg.replace('@chocolate-pb/component-', ''))
+        .forEach(name => components.add(name));
+    }
+
+    return Array.from(components);
   }
 }
+```
 
 ### Step 5: Update Component Wrapper
+
+The `DynamicWrapperComponent` implements a **mediator pattern** that acts as a bridge between Angular's routing system and React components. This pattern provides decoupling (React components don't need to know about Angular), reusability (same wrapper works for all components), and dynamic loading capabilities.
+
+**Flow**: Angular Route → Route Component → DynamicWrapper → ComponentLoaderService → React Component
 
 Replace the existing component wrapper to use the new loader service:
 
@@ -326,7 +498,7 @@ export class DynamicWrapperComponent implements AfterViewInit, OnDestroy {
       // Show fallback content
       this.componentRoot.nativeElement.innerHTML = `
         <div style="padding: 2rem; text-align: center; color: #666;">
-          <p>Unable to load component: ${this.componentName}</p>
+          <p>Unable to load component: \${this.componentName}</p>
           <p>Check the component manifest configuration.</p>
         </div>
       `;
@@ -342,6 +514,8 @@ export class DynamicWrapperComponent implements AfterViewInit, OnDestroy {
 ```
 
 ### Step 6: Update Routing Configuration
+
+The route config for each component requires the `app-dynamic-wrapper` tag to be used as the element name. This could be optimized/wrapped further, but best to leave the config explicit here as we learn more about the needs of the apps and libs.
 
 **`src/app/app.routes.ts` (updated)**
 
@@ -374,117 +548,507 @@ export const routes: Routes = [
 ];
 ```
 
-## Development Workflow
+## Configuration and Commands
 
-### New Hybrid Approach - Single Build Process
-
-**1. Local Development (Default):**
+### Default Behavior (No Configuration)
 ```bash
-# Install dependencies for all workspace packages
+# Install and run - automatically detects components from package.json
 npm install
-
-# Start the unified development server
-nx serve shell
-# OR
 ng serve
 ```
 
-This single command:
-- Serves the Angular shell on `http://localhost:4200`
-- Builds local component packages in watch mode
-- Loads components from local workspace (as specified in manifest)
+Result:
+- Components in `package.json` dependencies use package mode in production, local in development
+- Components not in `package.json` default to local mode
+- No manifest file required
 
-### Component Publishing Workflow
+### Explicit Manifest Configuration
 
-**1. Build Component Package:**
-```bash
-# Build specific component for publishing
-nx build component-a --prod
-# OR
-cd libs/component-a && npm run build
-```
-
-**2. Publish to NPM:**
-```bash
-cd libs/component-a
-npm version patch  # or minor/major
-npm run publish:npm
-```
-
-**3. Update Manifest for Production:**
+Create `src/component-manifest.json`:
 ```json
 {
   "components": {
-    "component-a": {
+    "component-a": { "mode": "local" },
+    "component-b": {
       "mode": "package",
-      "packageName": "@chocolate-pb/component-a",
-      "version": "^1.2.1"
+      "packageName": "@chocolate-pb/component-b",
+      "version": "^2.1.0"
+    },
+    "component-c": {
+      "mode": "package",
+      "packageName": "@chocolate-pb/component-c",
+      "version": "git+https://github.com/org/component-c.git#main"
+    }
+  },
+  "environments": {
+    "development": { "defaultMode": "local" },
+    "production": { "defaultMode": "package" }
+  }
+}
+```
+
+### Package.json Configuration
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "^1.2.0",
+    "@chocolate-pb/component-b": "^2.1.0",
+    "@chocolate-pb/component-c": "git+https://github.com/org/component-c.git#main"
+  }
+}
+```
+
+### Command Examples
+
+#### Development Mode Commands
+```bash
+# Use local components (default in development)
+NODE_ENV=development ng serve
+
+# Force package mode in development
+NODE_ENV=development COMPONENT_MODE=package ng serve
+
+# Use specific manifest file
+MANIFEST_PATH=./custom-manifest.json ng serve
+```
+
+#### Production Mode Commands
+```bash
+# Use packages (default in production)
+NODE_ENV=production ng build
+
+# Force local mode in production
+NODE_ENV=production COMPONENT_MODE=local ng build
+
+# Build with specific component versions
+NODE_ENV=production ng build --configuration=production
+```
+
+#### Component Management Commands
+```bash
+# Install git dependency
+npm install git+https://github.com/org/component-c.git#main
+
+# Update git dependency to latest
+npm update @chocolate-pb/component-c
+
+# Lock to specific commit
+npm install git+https://github.com/org/component-c.git#a1b2c3d
+
+# Switch component to local development
+npm uninstall @chocolate-pb/component-a
+# Component automatically falls back to local mode
+
+# Publish local component
+cd libs/component-a
+npm run build
+npm version patch
+npm publish
+
+# Install published component
+npm install @chocolate-pb/component-a@latest
+```
+
+#### Mixed Mode Examples
+```bash
+# Development: some local, some packages
+cat > src/component-manifest.json << EOF
+{
+  "components": {
+    "component-a": { "mode": "local" },
+    "component-b": { "mode": "package" },
+    "component-c": { "mode": "package" }
+  }
+}
+EOF
+ng serve
+
+# Test production setup locally
+NODE_ENV=production ng serve --configuration=development
+
+# Build with all packages
+rm src/component-manifest.json
+NODE_ENV=production ng build
+```
+
+### Environment Variable Configuration
+```bash
+# Set default mode
+export COMPONENT_DEFAULT_MODE=local
+ng serve
+
+# Set manifest path
+export COMPONENT_MANIFEST_PATH=./config/components.json
+ng serve
+
+# Override specific component
+export COMPONENT_A_MODE=package
+export COMPONENT_B_MODE=local
+ng serve
+
+# Debug component loading
+export COMPONENT_DEBUG=true
+ng serve
+```
+
+### URL Structure
+- `http://localhost:4200/` → Redirects to `/component-a`
+- `http://localhost:4200/component-a` → Loads Component A
+- `http://localhost:4200/component-b` → Loads Component B
+- `http://localhost:4200/component-c` → Loads Component C
+
+## Technical Implementation
+
+### Component Loading Flow
+1. Angular routes to component path
+2. DynamicWrapperComponent calls ComponentLoaderService
+3. Service checks manifest.json, then package.json, then defaults
+4. Service imports module from determined source
+5. Service calls component's mount() function
+6. React component renders in DOM element
+
+### Error Handling
+- Local load fails → try package load
+- Package load fails → try local load (if available)
+- Both fail → show error message
+- Missing component → show not found message
+
+### Build Process
+- Development: `ng serve` compiles local components in watch mode
+- Production: `ng build` uses installed packages or built components
+- Component publishing: `npm run build` in component directory creates dist/
+
+### File Structure
+```
+chocolate-in-pb/
+├── src/
+│   ├── app/
+│   │   ├── services/component-loader.service.ts
+│   │   ├── components/dynamic-wrapper/
+│   │   └── navbar/
+│   └── component-manifest.json (optional)
+├── libs/
+│   ├── component-a/src/index.tsx
+│   ├── component-b/src/index.tsx
+│   └── shared/
+└── package.json
+```
+
+### Component Interface
+All components must export:
+```typescript
+export const mount = (element: HTMLElement): (() => void) => {
+  // Mount logic
+  return () => {
+    // Unmount logic
+  };
+};
+```
+
+### Configuration Resolution
+
+#### Priority Order
+1. `component-manifest.json` explicit configuration
+2. `package.json` dependencies auto-detection
+3. Environment defaults (local in dev, package in prod)
+4. Runtime fallbacks (local ↔ package)
+
+#### Environment Detection
+```typescript
+NODE_ENV=development → default: local mode
+NODE_ENV=production → default: package mode
+```
+
+#### Package Detection
+Components matching `@chocolate-pb/component-*` in package.json are auto-configured:
+- Git dependencies: `git+https://github.com/org/repo.git#branch`
+- NPM versions: `^1.2.0`
+- Local paths: `file:./libs/component-name`
+
+### Loading Scenarios
+
+#### Scenario 1: No Configuration
+```bash
+# No manifest, no packages installed
+ng serve
+# → All components load from libs/ (local mode)
+```
+
+#### Scenario 2: Package Dependencies
+```json
+// package.json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "^1.0.0"
+  }
+}
+```
+```bash
+NODE_ENV=development ng serve  # → component-a: local, others: local
+NODE_ENV=production ng build   # → component-a: package, others: local
+```
+
+#### Scenario 3: Git Dependencies
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-c": "git+https://github.com/org/component-c.git#main"
+  }
+}
+```
+```bash
+ng serve  # → component-c loads from installed git package
+```
+
+#### Scenario 4: Mixed Configuration
+```json
+// component-manifest.json
+{
+  "components": {
+    "component-a": { "mode": "local" },
+    "component-b": { "mode": "package" }
+  }
+}
+```
+```bash
+ng serve  # → explicit configuration overrides defaults
+```
+
+## Working with External Git Repositories
+
+### Component C from Separate Repository
+
+For components maintained in separate repositories (e.g., by external teams), you can integrate them using git dependencies:
+
+#### Setup for External Component
+
+**1. Install Component from Git Repository:**
+```bash
+# Install from main branch
+npm install git+https://github.com/your-org/component-c.git#main
+
+# Or install from specific branch/tag
+npm install git+https://github.com/your-org/component-c.git#feature/new-ui
+npm install git+https://github.com/your-org/component-c.git#v1.0.0
+```
+
+**2. Package.json Configuration:**
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "^1.2.0",
+    "@chocolate-pb/component-b": "^2.1.0",
+    "@chocolate-pb/component-c": "git+https://github.com/your-org/component-c.git#main"
+  }
+}
+```
+
+**3. Component Manifest Override (Optional):**
+```json
+{
+  "components": {
+    "component-a": { "mode": "local" },
+    "component-b": { "mode": "local" },
+    "component-c": {
+      "mode": "package",
+      "packageName": "@chocolate-pb/component-c",
+      "version": "git+https://github.com/your-org/component-c.git#main",
+      "description": "External team component from git main"
     }
   }
 }
 ```
 
-**4. Install and Use Published Package:**
-```bash
-npm install @chocolate-pb/component-a@^1.2.1
-ng serve  # Now loads from published package
+#### External Repository Structure
+
+The external component repository should follow the same structure:
+
+**`component-c/package.json`**
+```json
+{
+  "name": "@chocolate-pb/component-c",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "module": "dist/index.esm.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "rsbuild build --lib",
+    "dev": "rsbuild dev --lib",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0"
+  }
+}
 ```
 
-### Environment-Specific Loading
+**`component-c/src/index.tsx`**
+```typescript
+import React from 'react';
+import ReactDOM from 'react-dom/client';
 
-**Development Environment:**
-```bash
-NODE_ENV=development ng serve
-# Loads components from local workspace by default
+export const ComponentC: React.FC = () => {
+  return (
+    <div style={{ padding: '2rem' }}>
+      <h1>Component C - External Repository</h1>
+      <p>This component is loaded from a separate git repository!</p>
+      <div style={{
+        background: 'linear-gradient(45deg, #10b981, #3b82f6)',
+        color: 'white',
+        padding: '1.5rem',
+        borderRadius: '8px',
+        textAlign: 'center',
+        marginTop: '1rem'
+      }}>
+        External Team Feature
+      </div>
+    </div>
+  );
+};
+
+// Mount function for Angular integration
+export const mount = (element: HTMLElement): (() => void) => {
+  const root = ReactDOM.createRoot(element);
+  root.render(
+    <React.StrictMode>
+      <ComponentC />
+    </React.StrictMode>
+  );
+
+  return () => root.unmount();
+};
+
+export default ComponentC;
 ```
 
-**Production Environment:**
+#### Development Workflow with External Components
+
+**1. Update Component C from Git:**
 ```bash
-NODE_ENV=production ng build
-# Loads components from published npm packages by default
+# Pull latest changes from main branch
+npm update @chocolate-pb/component-c
+
+# Or reinstall to get latest commit
+npm uninstall @chocolate-pb/component-c
+npm install git+https://github.com/your-org/component-c.git#main
 ```
 
-### URL Structure
-- `http://localhost:4200/` → Redirects to `/component-a`
-- `http://localhost:4200/component-a` → Loads Component A (local or package)
-- `http://localhost:4200/component-b` → Loads Component B (local or package)
+**2. Lock to Specific Commit (for stability):**
+```bash
+# Install specific commit hash
+npm install git+https://github.com/your-org/component-c.git#a1b2c3d4e5f6
 
-## Benefits of This Hybrid Architecture
+# Update package.json with commit hash
+{
+  "dependencies": {
+    "@chocolate-pb/component-c": "git+https://github.com/your-org/component-c.git#a1b2c3d4e5f6"
+  }
+}
+```
 
-### Development Benefits
-- **Single Build Process**: Only one command needed for development
-- **Unified Workspace**: All components in one repository
-- **Fast Development**: No waiting for multiple dev servers
-- **Consistent Tooling**: Same build system for all components
-- **Immediate Feedback**: Changes reflected instantly across all components
+**3. Add Component C Route:**
+```typescript
+// Update app.routes.ts
+@Component({
+  selector: 'app-component-c-route',
+  standalone: true,
+  imports: [DynamicWrapperComponent],
+  template: '<app-dynamic-wrapper componentName="component-c"></app-dynamic-wrapper>'
+})
+export class ComponentCRouteComponent {}
 
-### Production Benefits
-- **Version Control**: Precise control over component versions
-- **Independent Deployment**: Components can be updated independently
-- **Package Distribution**: Standard npm package workflow
-- **Rollback Capability**: Easy to rollback to previous versions
-- **Team Isolation**: Different teams can own different components
+export const routes: Routes = [
+  { path: '', redirectTo: '/component-a', pathMatch: 'full' },
+  { path: 'component-a', component: ComponentARouteComponent },
+  { path: 'component-b', component: ComponentBRouteComponent },
+  { path: 'component-c', component: ComponentCRouteComponent },
+  { path: '**', redirectTo: '/component-a' }
+];
+```
 
-### Operational Benefits
-- **Manifest-Driven**: Switch between local/remote without code changes
-- **Environment Flexibility**: Different loading strategies per environment
-- **Fallback Support**: Graceful handling of missing components
-- **Bundle Optimization**: Choose between local bundling or separate packages
-- **CI/CD Integration**: Standard npm publishing workflow
+**4. Update Navbar:**
+```html
+<!-- navbar.component.html -->
+<div class="nav-buttons">
+  <button class="nav-button" [class.active]="isActive('/component-a')" (click)="navigateTo('/component-a')">
+    Component A
+  </button>
+  <button class="nav-button" [class.active]="isActive('/component-b')" (click)="navigateTo('/component-b')">
+    Component B
+  </button>
+  <button class="nav-button" [class.active]="isActive('/component-c')" (click)="navigateTo('/component-c')">
+    Component C
+  </button>
+</div>
+```
 
-### Technical Benefits
-- **Technology Agnostic**: Components can use different frameworks
-- **Type Safety**: Full TypeScript support throughout
-- **Modern Tooling**: Rsbuild for fast builds and dev experience
-- **Code Sharing**: Shared utilities and styling across components
-- **Hot Module Replacement**: Instant updates during development
+### Git Dependency Management
 
-## Migration Strategy
+#### Install Commands
+```bash
+# Install from branch
+npm install git+https://github.com/org/component-c.git#main
 
-1. **Phase 1**: Convert current stub components to local packages
-2. **Phase 2**: Implement manifest-driven loading system
-3. **Phase 3**: Set up npm publishing workflow
-4. **Phase 4**: Test package-based loading in staging
-5. **Phase 5**: Deploy production with published packages
+# Install from tag
+npm install git+https://github.com/org/component-c.git#v1.0.0
 
-This approach eliminates the complexity of running multiple dev servers while maintaining all the benefits of micro-frontend architecture.
+# Install from commit
+npm install git+https://github.com/org/component-c.git#a1b2c3d
+```
+
+#### Update Commands
+```bash
+# Update to latest commit
+npm update @chocolate-pb/component-c
+
+# Reinstall from branch
+npm uninstall @chocolate-pb/component-c
+npm install git+https://github.com/org/component-c.git#main
+```
+
+### Deployment Strategy
+
+#### Development
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "workspace (local)",
+    "@chocolate-pb/component-b": "workspace (local)",
+    "@chocolate-pb/component-c": "git+https://github.com/org/component-c.git#main"
+  }
+}
+```
+
+#### Staging
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "^1.2.0-beta.1",
+    "@chocolate-pb/component-b": "workspace (local)",
+    "@chocolate-pb/component-c": "git+https://github.com/org/component-c.git#v1.0.0"
+  }
+}
+```
+
+#### Production
+```json
+{
+  "dependencies": {
+    "@chocolate-pb/component-a": "^1.2.0",
+    "@chocolate-pb/component-b": "^2.1.0",
+    "@chocolate-pb/component-c": "^1.0.0"
+  }
+}
+```
+
+## Implementation Steps
+
+1. Set up workspace structure with libs/ directories
+2. Implement ComponentLoaderService with fallback logic
+3. Create DynamicWrapperComponent for mounting React components
+4. Configure routing to use dynamic wrapper
+5. Add manifest.json support (optional)
+6. Set up component publishing pipeline
+7. Configure external git dependencies
