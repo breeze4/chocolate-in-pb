@@ -3,14 +3,14 @@
   "components": {
     "component-a": {
       "mode": "local",
-      "localPath": "./libs/component-a",
-      "packageName": "@chocolate-pb/component-a",
+      "localPath": "./libs/component-e-local",
+      "packageName": "@chocolate-pb/component-c-publishable",
       "version": "^1.0.0"
     },
     "component-b": {
       "mode": "local",
-      "localPath": "./libs/component-b",
-      "packageName": "@chocolate-pb/component-b",
+      "localPath": "./libs/component-f-local",
+      "packageName": "@chocolate-pb/component-d-publishable",
       "version": "^1.0.0"
     }
   },

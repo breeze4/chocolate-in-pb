@@ -89,10 +89,18 @@ export class ComponentLoaderService {
   }
 
   private async loadLocalComponent(name: string, config: ComponentConfig): Promise<any> {
+    // Map component names to new directory structure
+    const componentMap: Record<string, string> = {
+      'component-a': 'component-e-local',
+      'component-b': 'component-f-local'
+    };
+
+    const localPath = componentMap[name] || name;
+
     // Load from workspace libs
     try {
-      console.log(`Attempting to load local component: ${name}`);
-      const module = await import(/* @vite-ignore */ `../../libs/${name}/src/index.tsx`);
+      console.log(`Attempting to load local component: ${name} from ${localPath}`);
+      const module = await import(/* @vite-ignore */ `../../libs/${localPath}/src/index.tsx`);
       console.log(`Successfully loaded local component: ${name}`);
       return module;
     } catch (error) {

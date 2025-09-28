@@ -1,7 +1,7 @@
 {
-  "name": "@chocolate-pb/component-b",
+  "name": "@chocolate-pb/component-d-publishable",
   "version": "1.0.0",
-  "description": "Component B for the chocolate-in-pb micro-frontend system",
+  "description": "Component D (Publishable) for the chocolate-in-pb micro-frontend system",
   "main": "dist/index.js",
   "module": "dist/index.esm.js",
   "types": "dist/index.d.ts",
@@ -18,7 +18,7 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/chocolate-pb/chocolate-in-pb.git",
-    "directory": "libs/component-b"
+    "directory": "libs/component-d-publishable"
   },
   "peerDependencies": {
     "react": "^18.0.0",
