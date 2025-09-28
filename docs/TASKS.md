@@ -97,13 +97,13 @@ This document contains the atomic, incremental, and always-functional tasks need
 
 ### Task 13: Create libs directory structure for components ✅ COMPLETED
 - Create `libs/shared/` directory for shared utilities
-- Create `libs/component-a/` directory with src folder
-- Create `libs/component-b/` directory with src folder
+- Create `libs/component-c-publishable/` directory with src folder
+- Create `libs/component-d-publishable/` directory with src folder
 - Add package.json files for each component library
 - Create basic directory structure following the specification
 
 ### Task 14: Create component-a with mount function and service integration ✅ COMPLETED
-- Create `libs/component-a/src/index.tsx`
+- Create `libs/component-c-publishable/src/index.tsx`
 - Implement `ComponentA` React functional component
 - Create `mount` function that accepts element and services parameters
 - Use ReactDOM.createRoot for mounting
@@ -112,7 +112,7 @@ This document contains the atomic, incremental, and always-functional tasks need
 - Add example usage of useSharedState hook
 
 ### Task 15: Create component-b with mount function and service integration ✅ COMPLETED
-- Create `libs/component-b/src/index.tsx`
+- Create `libs/component-d-publishable/src/index.tsx`
 - Implement `ComponentB` React functional component with different styling
 - Create `mount` function following same pattern as component-a
 - Use ReactDOM.createRoot for mounting
@@ -137,20 +137,20 @@ This document contains the atomic, incremental, and always-functional tasks need
 ## Phase 4: Build System and Configuration
 
 ### Task 18: Configure component build system with rsbuild ✅ COMPLETED
-- Create `libs/component-a/rsbuild.config.ts` with library build configuration
-- Create `libs/component-b/rsbuild.config.ts` with library build configuration
+- Create `libs/component-c-publishable/rsbuild.config.ts` with library build configuration
+- Create `libs/component-d-publishable/rsbuild.config.ts` with library build configuration
 - Configure React plugin and library format (ESM, CJS)
 - Set up externals for React and ReactDOM
 - Configure UMD builds with global names
 - Add build scripts to component package.json files
 
 ### Task 19: Add package.json configuration for component packages ✅ COMPLETED
-- Update `libs/component-a/package.json` with proper metadata
-- Update `libs/component-b/package.json` with proper metadata
+- Update `libs/component-c-publishable/package.json` with proper metadata
+- Update `libs/component-d-publishable/package.json` with proper metadata
 - Set main, module, and types entry points
 - Configure peerDependencies for React
 - Add build, dev, and publish scripts
-- Set package names as `@chocolate-pb/component-a` and `@chocolate-pb/component-b`
+- Set package names as `@chocolate-pb/component-c-publishable` and `@chocolate-pb/component-d-publishable`
 
 ### Task 20: Create component-manifest.json with example configuration ✅ COMPLETED
 - Create `src/component-manifest.json` with sample configuration

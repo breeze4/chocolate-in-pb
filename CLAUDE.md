@@ -57,9 +57,23 @@ This is an Angular 17 application named "chocolate-in-pb" using standalone compo
 
 ### Component Libraries
 
-- **`libs/component-*/src/index.tsx`**: React components with standardized mount/unmount interface
-- **`libs/component-*/package.json`**: Component metadata and build configuration
-- **`libs/component-*/rsbuild.config.ts`**: Build system for component libraries
+**Angular Components (A & B)**:
+- **`src/app/component-a-angular/`**: Angular Component A (native Angular)
+- **`src/app/component-b-angular/`**: Angular Component B (native Angular)
+
+**Publishable React Libraries (C & D)**:
+- **`libs/component-c-publishable/src/index.tsx`**: React Component C for npm publishing
+- **`libs/component-d-publishable/src/index.tsx`**: React Component D for npm publishing
+- **`libs/component-c-publishable/package.json`**: Component C metadata and build config
+- **`libs/component-d-publishable/package.json`**: Component D metadata and build config
+- **`libs/component-c-publishable/rsbuild.config.ts`**: Build system for Component C
+- **`libs/component-d-publishable/rsbuild.config.ts`**: Build system for Component D
+
+**Local React Components (E & F)**:
+- **`src/libs/component-e-local/src/index.tsx`**: React Component E for local development
+- **`src/libs/component-f-local/src/index.tsx`**: React Component F for local development
+- **`src/libs/component-e-local/package.json`**: Component E local metadata
+- **`src/libs/component-f-local/package.json`**: Component F local metadata
 
 ## Key Technologies
 
