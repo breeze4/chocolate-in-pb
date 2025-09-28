@@ -49,35 +49,6 @@ export class ComponentLoaderService {
     return null;
   }
 
-  private generateConfigFromPackageJson(componentName: string): ComponentConfig | null {
-    if (!this.packageJson) return null;
-
-    // Convert component name to package name convention
-    const packageName = `@chocolate-pb/${componentName}`;
-
-    // Check if package exists in dependencies
-    const dependencies = { ...this.packageJson.dependencies, ...this.packageJson.devDependencies };
-    const version = dependencies[packageName];
-
-    if (version) {
-      // Package exists in package.json, default to package mode in production
-      const defaultMode = this.getDefaultMode();
-      return {
-        mode: defaultMode,
-        packageName,
-        version,
-        localPath: `./libs/${componentName}`
-      };
-    }
-
-    // Package not found, assume local development
-    return {
-      mode: 'local',
-      localPath: `./libs/${componentName}`,
-      packageName: packageName,
-      version: '0.0.0'
-    };
-  }
 
   private getDefaultMode(): 'local' | 'package' {
     // Use Angular's environment detection instead of process.env
