@@ -7,9 +7,8 @@ The chocolate-in-pb application loads React components dynamically based on conf
 3. Git repositories (external teams)
 
 Configuration is determined by:
-1. `component-manifest.json` (explicit configuration)
-2. `package.json` dependencies (automatic fallback)
-3. Environment variables (`NODE_ENV`)
+1. `component-manifest.json` (required configuration)
+2. Environment variables (`NODE_ENV`)
 
 ## System Components
 
@@ -26,9 +25,8 @@ Configuration is determined by:
 3. **Git Repositories**: `git+https://github.com/org/component-*.git#branch`
 
 ### Configuration Priority
-1. `component-manifest.json` (if exists)
-2. `package.json` dependencies (automatic)
-3. Default: local in development, package in production
+1. `component-manifest.json` (required)
+2. Default: local in development, package in production
 
 -----
 
@@ -85,46 +83,8 @@ Create `component-manifest.json` for explicit control:
 }
 ```
 
-#### Strategy 2: Package.json Fallback (Default)
-If no manifest is provided, the system automatically:
-
-1. **Reads package.json** to discover component packages
-2. **Generates configuration** based on installed dependencies
-3. **Uses smart defaults**:
-   - Development: `local` mode (load from workspace)
-   - Production: `package` mode (load from npm packages)
-
-**Example package.json:**
-```json
-{
-  "dependencies": {
-    "@chocolate-pb/component-a": "^1.2.0",
-    "@chocolate-pb/component-b": "^2.1.0"
-  }
-}
-```
-
-This automatically creates the equivalent configuration:
-```typescript
-// Auto-generated config
-{
-  "component-a": {
-    "mode": "local", // in development
-    "packageName": "@chocolate-pb/component-a",
-    "version": "^1.2.0",
-    "localPath": "./libs/component-a"
-  },
-  "component-b": {
-    "mode": "local", // in development
-    "packageName": "@chocolate-pb/component-b",
-    "version": "^2.1.0",
-    "localPath": "./libs/component-b"
-  }
-}
-```
-
-#### Strategy 3: Pure Local Development
-Components not found in package.json default to local-only mode:
+#### Strategy 2: Pure Local Development
+Components not defined in the manifest will fail to load:
 
 ```typescript
 {
@@ -293,28 +253,15 @@ export class ComponentLoaderService {
     }
   }
 
-  async loadPackageJson(): Promise<void> {
-    if (this.packageJson) return;
-
-    try {
-      const response = await fetch('/package.json');
-      if (response.ok) {
-        this.packageJson = await response.json();
-      }
-    } catch (error) {
-      console.warn('Failed to load package.json:', error);
-    }
-  }
 
   async loadComponent(componentName: string): Promise<any> {
     await this.loadManifest();
-    await this.loadPackageJson();
 
-    // Get config from manifest or generate default from package.json
+    // Get config from manifest
     const config = this.getComponentConfig(componentName);
 
     if (!config) {
-      throw new Error(`Component ${componentName} not found in manifest or package.json`);
+      throw new Error(`Component ${componentName} not found in manifest`);
     }
 
     const mode = config.mode || this.getDefaultMode();
@@ -332,39 +279,10 @@ export class ComponentLoaderService {
       return this.manifest.components[componentName];
     }
 
-    // Fallback to package.json-based configuration
-    return this.generateConfigFromPackageJson(componentName);
+    // Component not found in manifest
+    return null;
   }
 
-  private generateConfigFromPackageJson(componentName: string): ComponentConfig | null {
-    if (!this.packageJson) return null;
-
-    // Convert component name to package name convention
-    const packageName = `@chocolate-pb/${componentName}`;
-
-    // Check if package exists in dependencies
-    const dependencies = { ...this.packageJson.dependencies, ...this.packageJson.devDependencies };
-    const version = dependencies[packageName];
-
-    if (version) {
-      // Package exists in package.json, default to package mode in production
-      const defaultMode = this.getDefaultMode();
-      return {
-        mode: defaultMode,
-        packageName,
-        version,
-        localPath: `./libs/${componentName}`
-      };
-    }
-
-    // Package not found, assume local development
-    return {
-      mode: 'local',
-      localPath: `./libs/${componentName}`,
-      packageName: packageName,
-      version: '0.0.0'
-    };
-  }
 
   private async loadLocalComponent(name: string, config: ComponentConfig): Promise<any> {
     // Load from workspace libs
@@ -417,25 +335,12 @@ export class ComponentLoaderService {
   // Utility method to check what components are available
   async getAvailableComponents(): Promise<string[]> {
     await this.loadManifest();
-    await this.loadPackageJson();
 
-    const components = new Set<string>();
-
-    // Add components from manifest
-    if (this.manifest) {
-      Object.keys(this.manifest.components).forEach(name => components.add(name));
+    if (!this.manifest) {
+      return [];
     }
 
-    // Add components from package.json (if they follow @chocolate-pb/component-* pattern)
-    if (this.packageJson) {
-      const dependencies = { ...this.packageJson.dependencies, ...this.packageJson.devDependencies };
-      Object.keys(dependencies)
-        .filter(pkg => pkg.startsWith('@chocolate-pb/component-'))
-        .map(pkg => pkg.replace('@chocolate-pb/component-', ''))
-        .forEach(name => components.add(name));
-    }
-
-    return Array.from(components);
+    return Object.keys(this.manifest.components);
   }
 }
 ```
@@ -550,17 +455,16 @@ export const routes: Routes = [
 
 ## Configuration and Commands
 
-### Default Behavior (No Configuration)
+### Required Configuration
 ```bash
-# Install and run - automatically detects components from package.json
-npm install
+# Component manifest is required
 ng serve
 ```
 
 Result:
-- Components in `package.json` dependencies use package mode in production, local in development
-- Components not in `package.json` default to local mode
-- No manifest file required
+- All components must be defined in `component-manifest.json`
+- Components not in manifest will fail to load
+- Manifest file is required for dynamic component loading
 
 ### Explicit Manifest Configuration
 
@@ -702,7 +606,7 @@ ng serve
 ### Component Loading Flow
 1. Angular routes to component path
 2. DynamicWrapperComponent calls ComponentLoaderService
-3. Service checks manifest.json, then package.json, then defaults
+3. Service checks manifest.json for component configuration
 4. Service imports module from determined source
 5. Service calls component's mount() function
 6. React component renders in DOM element
@@ -749,9 +653,8 @@ export const mount = (element: HTMLElement): (() => void) => {
 
 #### Priority Order
 1. `component-manifest.json` explicit configuration
-2. `package.json` dependencies auto-detection
-3. Environment defaults (local in dev, package in prod)
-4. Runtime fallbacks (local ↔ package)
+2. Environment defaults (local in dev, package in prod)
+3. Runtime fallbacks (local ↔ package)
 
 #### Environment Detection
 ```typescript
@@ -759,33 +662,33 @@ NODE_ENV=development → default: local mode
 NODE_ENV=production → default: package mode
 ```
 
-#### Package Detection
-Components matching `@chocolate-pb/component-*` in package.json are auto-configured:
+#### Component Detection
+All components must be explicitly configured in `component-manifest.json`:
+- Local development: `./libs/component-name`
+- NPM packages: `@chocolate-pb/component-name`
 - Git dependencies: `git+https://github.com/org/repo.git#branch`
-- NPM versions: `^1.2.0`
-- Local paths: `file:./libs/component-name`
 
 ### Loading Scenarios
 
-#### Scenario 1: No Configuration
+#### Scenario 1: Missing Configuration
 ```bash
-# No manifest, no packages installed
+# No manifest file
 ng serve
-# → All components load from libs/ (local mode)
+# → All component loads will fail
 ```
 
-#### Scenario 2: Package Dependencies
+#### Scenario 2: Explicit Configuration
 ```json
-// package.json
+// component-manifest.json
 {
-  "dependencies": {
-    "@chocolate-pb/component-a": "^1.0.0"
+  "components": {
+    "component-a": { "mode": "local" }
   }
 }
 ```
 ```bash
-NODE_ENV=development ng serve  # → component-a: local, others: local
-NODE_ENV=production ng build   # → component-a: package, others: local
+NODE_ENV=development ng serve  # → component-a: local mode
+NODE_ENV=production ng build   # → component-a: package mode (if available)
 ```
 
 #### Scenario 3: Git Dependencies

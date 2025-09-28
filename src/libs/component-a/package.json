@@ -1,0 +1,31 @@
+{
+  "name": "@chocolate-pb/component-a",
+  "version": "1.0.0",
+  "description": "Component A for the chocolate-in-pb micro-frontend system",
+  "main": "dist/index.js",
+  "module": "dist/index.esm.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "rsbuild build --lib",
+    "dev": "rsbuild dev --lib",
+    "publish:npm": "npm publish --access public",
+    "clean": "rm -rf dist"
+  },
+  "keywords": ["react", "micro-frontend", "component", "chocolate-pb"],
+  "author": "Chocolate PB Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/chocolate-pb/chocolate-in-pb.git",
+    "directory": "libs/component-a"
+  },
+  "peerDependencies": {
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0"
+  },
+  "devDependencies": {
+    "@rsbuild/core": "^1.5.12",
+    "@rsbuild/plugin-react": "^1.4.1"
+  }
+}

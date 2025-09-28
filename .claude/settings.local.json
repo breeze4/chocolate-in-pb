@@ -3,7 +3,8 @@
     "allow": [
       "Bash(ng generate component:*)",
       "Bash(ng build:*)",
-      "Read(//home/breeze/**)"
+      "Read(//home/breeze/**)",
+      "Bash(ng serve:*)"
     ],
     "deny": [],
     "ask": []
