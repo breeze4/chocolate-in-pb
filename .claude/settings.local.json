@@ -2,7 +2,8 @@
   "permissions": {
     "allow": [
       "Bash(ng generate component:*)",
-      "Bash(ng build:*)"
+      "Bash(ng build:*)",
+      "Read(//home/breeze/**)"
     ],
     "deny": [],
     "ask": []

@@ -16,23 +16,50 @@ This is an Angular 17 application named "chocolate-in-pb" using standalone compo
 
 ## Architecture
 
+**Micro-Frontend System**: This is a micro-frontend application that dynamically loads React components within an Angular shell. The system supports multiple loading strategies (local, package, git) and provides a shared application core for cross-framework communication.
+
 **Standalone Components**: The application uses Angular's standalone component architecture (Angular 17+). Components are standalone and import their dependencies directly rather than using NgModules.
 
 **Configuration**:
 - Application configuration is in `src/app/app.config.ts` using `ApplicationConfig`
 - Routing configuration is in `src/app/app.routes.ts`
 - Main entry point is `src/main.ts` which bootstraps the standalone `AppComponent`
+- Component loading configuration in `src/component-manifest.json` (optional)
+
+**Shared Application Core**: RxJS-based services provide cross-framework communication between Angular shell and React components.
 
 **TypeScript**: Strict mode enabled with comprehensive compiler options including `noImplicitReturns`, `noFallthroughCasesInSwitch`, and Angular-specific strict settings.
 
 **Testing**: Uses Karma test runner with Jasmine framework. Test configuration in `tsconfig.spec.json`.
 
-## File Structure
 
-- `src/app/` - Application components and logic
-- `src/assets/` - Static assets
-- `dist/` - Build output (gitignored)
-- `node_modules/` - Dependencies (gitignored)
+## Key Configuration Files
+
+### Core Application Wiring
+
+- **`src/app/app.config.ts`**: Angular application bootstrap configuration
+- **`src/app/app.routes.ts`**: Route definitions for dynamic components
+- **`src/main.ts`**: Application entry point
+- **`src/app/app.component.ts`**: Root component with global service listeners
+
+### Component Loading System
+
+- **`src/component-manifest.json`**: Optional explicit component configuration
+- **`package.json`**: Auto-detection of component dependencies
+- **`src/app/services/component-loader.service.ts`**: Dynamic loading logic with fallbacks
+
+### Cross-Framework Communication
+
+- **`src/app/services/state.service.ts`**: RxJS-based shared state
+- **`src/app/services/router-bridge.service.ts`**: Navigation bridge
+- **`src/app/services/ui.service.ts`**: Global UI element management
+- **`libs/shared/src/react/app-core-provider.tsx`**: React integration layer
+
+### Component Libraries
+
+- **`libs/component-*/src/index.tsx`**: React components with standardized mount/unmount interface
+- **`libs/component-*/package.json`**: Component metadata and build configuration
+- **`libs/component-*/rsbuild.config.ts`**: Build system for component libraries
 
 ## Key Technologies
 
